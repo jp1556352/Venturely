@@ -160,9 +160,9 @@ const CareerMode = (() => {
                 if (!id || identity()!==id || !current()) return false;
                 const access=await ExpansionAccess.check(true);
                 if (access.developer.includes('careers') && (team || !await ExpansionAccess.verifyDeveloper())) return false;
-                return current() && id===identity() && ExpansionAccess.has('careers') && (!team || access.owned.includes('careers'));
+                return current() && id===identity() && ExpansionAccess.has('careers') && (!team || access.team.includes('careers'));
             }
-            if (!await permitted()) return stop('Sign in with verified Careers access to play. Purchases are coming soon.');
+            if (!await permitted()) return stop(team?'Careers requires a verified owner in this team.':'Sign in with verified Careers access to play. Purchases are coming soon.');
             const storage=team?null:PRACTICE?sessionStorage:localStorage;
             const key='ventureEmpire.career.v1.'+id+(PRACTICE?'.practice':'');
             const read=()=>team?JSON.stringify(game.strategy.careerMode):storage.getItem(key);
@@ -197,7 +197,7 @@ const CareerMode = (() => {
                 .career-grid label{display:block}
                 </style>
                 <p class="eyebrow">CAREERS · WEEK ${esc(c.week)}</p><h1>Career Mode</h1>
-                <p>${team?'Shared team career · eligible members have equal control':PRACTICE?'Practice · saved in this tab':'Personal career · saved in this browser for this account'}</p>
+                <p>${team?'Shared team career · access only in this company':PRACTICE?'Practice · saved in this tab':'Personal career · saved in this browser for this account'}</p>
                 <p role="status">${esc(c.report)}</p>
                 <div class="career-grid"><article><h2>${cash(c.savings)} saved</h2>
                 <p>Total earnings ${cash(c.income)} · simulated tax ${cash(c.tax)} · living costs ${cash(c.expenses)} · training ${cash(c.fees)}</p>

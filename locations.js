@@ -53,7 +53,7 @@ function activeLocationPanel() {
 
 function potsPanel() {
     const withdraw = sim.transferableCash(game) <= 0 && game.sharedMoney > 0;
-    const branches = sim.locationNames(game).filter(n => n !== game.activeLocation);
+    const branches = sim.locationNames(game).filter(n => n !== game.activeLocation && (!sim.expansionPackForLocation(n) || ExpansionAccess.has(sim.expansionPackForLocation(n))));
     return `<section class="content-panel pots-panel">
         <div class="balances">
             <div><p class="eyebrow">${esc(game.activeLocation)} pot</p><strong class="${game.money < 0 ? 'negative' : ''}">${cash(game.money)}</strong></div>
@@ -140,7 +140,8 @@ function continentPanel() {
     const opened = new Set(game.strategy[region.saveKey]);
     const available = region.cities.filter(city => !opened.has(city.id));
     if (!available.some(city => city.id === selectedExpansionCity)) selectedExpansionCity = available[0]?.id || '';
-    const status = access.test.includes(region.id) ? 'Development test access · temporary' :
+    const status = access.team?.includes(region.id) ? 'Shared in this team only' :
+        access.test.includes(region.id) ? 'Development test access · temporary' :
         access.owned.includes(region.id) ? 'Owned · permanent access' :
         access.loading || !access.checked && !access.error ? 'Checking account access…' : 'Coming Soon · View only';
     return `<section class="content-panel europe-panel continent-panel" id="continent-expansions">
@@ -271,8 +272,11 @@ function overseasPanel() {
 function locationsPage() {
     const open = sim.locationsUnlocked(game);
     const needsCity = game.cities.length < game.expansions + 1;
+    const shared = ExpansionAccess.snapshot().team || [];
+    const sharedNames = ExpansionCatalog.packs.filter(p => shared.includes(p.id)).map(p => esc(p.name));
     return header('COMPANY VALUE · ' + cash(sim.valueOfCompany(game)), 'Locations', open) +
         `<div class="locations">
+            ${sharedNames.length ? '<p class="notice">Shared in this team only · '+sharedNames.join(' · ')+'</p>' : ''}
             ${open ? activeLocationPanel() + potsPanel() : ''}
             ${!open && needsCity ? `<section class="content-panel">${ukPanel()}</section>` : ''}
             <div class="item-grid">
@@ -290,6 +294,11 @@ function moveMoney() {
     const amount = Number(value('transferAmount'));
     const direction = value('transferDirection');
     const branch = direction.startsWith('branch:') ? direction.slice(7) : null;
+    const destPack = branch && sim.expansionPackForLocation(branch);
+    if (destPack && !ExpansionAccess.has(destPack)) {
+        byId('transferError').textContent = 'Verified expansion access is required for this branch.';
+        return;
+    }
     const source = direction === 'withdraw' ? game.sharedMoney : sim.transferableCash(game);
     if (!sim.transfer(game, branch ? 'branch' : direction, amount, branch)) {
         byId('transferError').textContent = amount > source && amount > 0 ?

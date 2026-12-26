@@ -1,6 +1,7 @@
 'use strict';
 const Multiplayer = (() => {
- const active=new URLSearchParams(location.search).get('coop')==='1';
+ const params=new URLSearchParams(location.search);
+ const active=params.get('coop')==='1' && params.get('practice')!=='1';
  const slot='veTeamRoom',legacy='veTeamCode';
  let room, rev=0, busy=false, polling=false, memberReady=false, loadingLobby=false, roster=[],requests=[],inviteCode=null,me=null;
  const valid=s=>/^[0-9a-f]{32}$/.test(s||'');
@@ -18,6 +19,37 @@ const Multiplayer = (() => {
  }
  function inviteLink(code){return new URL('./#multiplayer/join/'+code,location.href).href;}
  const uuid=s=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s||'');
+ // Only use server replies in this tab's active team. No access list is ever
+ // put in sessionStorage, localStorage, a company save or a personal account.
+ let access=null;
+ function teamAccess(){
+  if(!active || !access || !me || me!==access.member || room!==access.room ||
+     Date.now()-access.at>=15000 || document.hidden) return [];
+  try{
+   const current=new URLSearchParams(location.search);
+   if(current.get('coop')!=='1'||current.get('practice')==='1'||sessionStorage.getItem(slot)!==room)return [];
+  }catch{return [];}
+  return [...access.packs];
+ }
+ function clearTeamAccess(){access=null;}
+ function recordAccess(result){
+  const old=teamAccess();
+  const validRoom=active && uuid(room) && room===result.teamRoom && uuid(result.me) &&
+    Array.isArray(result.members) && result.members.some(m=>m.id===result.me);
+  if(result.teamRoom && (!validRoom || (me && me!==result.me))){
+   clearTeamAccess();
+   throw Object.assign(new Error('Team session changed.'),{status:403});
+  }
+  const ids=validRoom && Array.isArray(result.teamPacks) ? result.teamPacks : [];
+  const packs=ExpansionCatalog.packs.filter(pack=>ids.includes(pack.id)).map(pack=>pack.id);
+  access=validRoom?{room,member:result.me,packs,at:Date.now()}:null;
+  return old.join()!==packs.join();
+ }
+ function refreshPackView(){
+  if(!game || !rev)return;
+  sim.syncCatalogue(game);
+  show(location.hash.slice(1),'Team expansion access updated. Progress is preserved.');
+ }
  const status=s=>{const e=byId('teamStatus');if(e)e.textContent=s;};
  async function rpc(action,extra={}) {
   const api=await import('./js/wix/client.js');
@@ -104,7 +136,11 @@ const Multiplayer = (() => {
  }
  if(!active)setInterval(()=>{if(!busy&&!document.hidden&&byId('teamLobbyData'))void loadLobby(true);},4000);
  function teamMembers() {
-  return `<h2>Team members (${roster.length})</h2><div class="business-saves">${roster.map(m=>`<div class="business-save"><div><h3>${esc(m.name)}${m.id===me?' (you)':''}</h3><p class="muted">Member · joined ${esc(new Date(m.joinedAt).toLocaleDateString('en-GB'))}</p></div></div>`).join('')}</div>
+  const packs=teamAccess();
+  const names=ExpansionCatalog.packs.filter(p=>packs.includes(p.id)).map(p=>esc(p.name));
+  return `<h2>Team expansions</h2><p>${names.join(' · ') || 'No verified packs shared'}</p>
+  <p class="muted">Shared only in this company while an approved member owns the pack. Offline owners still count. Developer access stays in solo play.</p>
+  <h2>Team members (${roster.length})</h2><div class="business-saves">${roster.map(m=>`<div class="business-save"><div><h3>${esc(m.name)}${m.id===me?' (you)':''}</h3><p class="muted">Member · joined ${esc(new Date(m.joinedAt).toLocaleDateString('en-GB'))}</p></div></div>`).join('')}</div>
   <p class="muted">New teammates join using the private invite link and add £15,000 to the shared pot.</p>`;
  }
  // Chat is scoped to an active, approved multiplayer company.
@@ -286,10 +322,12 @@ const Multiplayer = (() => {
   finally{main.inert=busy=false;}
  }
  function updateMembers(result){
+  const changed=recordAccess(result);
   roster=result.members||[];requests=result.pending||[];inviteCode=result.inviteCode;me=result.me;
   const notice=byId('teamDeleteNotice');if(notice){const html=result.deleteVote?deleteControls(room,result.deleteVote):'';if(notice.dataset.lastHtml!==html){notice.innerHTML=html;notice.dataset.lastHtml=html;}}
   const el=byId('teamRoster');
   if(el&&!el.contains(document.activeElement))el.innerHTML=teamMembers();if(chatEl())chatRender();
+  return changed;
  }
  async function action(el){
   const action=el.dataset.action;
@@ -325,41 +363,49 @@ const Multiplayer = (() => {
   }
  }
  function apply(result,notice){
-  const next=sim.migrate(result.company);if(!next)throw Error('Invalid company');
+  const next=sim.migrate(result.company, ExpansionAccess.has);if(!next)throw Error('Invalid company');
   game=next;rev=result.rev;message('saveWarning','');show(location.hash.slice(1),notice);
  }
  function exit(messageText){
+  clearTeamAccess();room=null;
   chatStop();sessionStorage.removeItem(slot);sessionStorage.removeItem(legacy);if(messageText==='Shared company deleted.')sessionStorage.setItem('veTeamDeletedNotice',messageText);game=null;rev=0;main.inert=true;main.textContent=messageText;
   location.replace('?practice=0#multiplayer');
  }
  async function poll(){
-  if(busy||polling||(rev&&document.hidden))return;
+  if(!room||busy||polling||(rev&&document.hidden))return;
   polling=true;const before=rev;
   try{
    const result=await rpc('fetch',{room,expected:rev||-1});
    if(busy||before!==rev)return;
-   updateMembers(result);
+   const changed=updateMembers(result);
    if(result.company){
-    if(rev&&(dialog.open||document.activeElement?.matches('input,textarea,select'))){status('Team updated · finish editing to refresh');return;}
+    if(!changed&&rev&&(dialog.open||document.activeElement?.matches('input,textarea,select'))){status('Team updated · finish editing to refresh');return;}
     apply(result,rev?'A teammate updated the company.':'');
-   }
+   }else if(changed)refreshPackView();
    status('Team synced');main.inert=false;
   }catch(e){
    if(e.status===401||e.status===403){exit(e.message==='Shared company deleted'?'Shared company deleted.':'Your multiplayer session needs approval or sign-in.');return;}
-   if(!busy&&before===rev)status('Unable to sync · retrying');
+   if(!busy&&before===rev){
+    const hadPacks=access?.packs.length;
+    clearTeamAccess();
+    if(hadPacks)refreshPackView();
+    status('Unable to sync · retrying');
+   }
   }finally{polling=false;}
  }
  async function write(){
   busy=main.inert=true;status('Saving team changes…');
   try{
    const result=await rpc('save',{room,expected:rev,company:game});
-   updateMembers(result);
-   if(result.company)apply(result,'A teammate saved first. Your action was not applied. Review their changes and try again.');
-   else rev=result.rev;
+   const changed=updateMembers(result);
+   if(result.company)apply(result,result.expansionBlocked ?
+    'Team expansion access changed. This action was not saved. Your previous progress is safe.' :
+    'A teammate saved first. Your action was not applied. Review their changes and try again.');
+   else {rev=result.rev;if(changed)refreshPackView();}
    status('Team synced');
   }catch(e){
    if(e.status===401||e.status===403){exit(e.message==='Shared company deleted'?'Shared company deleted.':'Sign in to continue playing.');return;}
-   status('Save unconfirmed · reconnecting');message('saveWarning','Check the latest team progress before retrying.','error');rev=0;game=null;main.textContent='Reconnecting…';
+   clearTeamAccess();status('Save unconfirmed · reconnecting');message('saveWarning','Check the latest team progress before retrying.','error');rev=0;game=null;main.textContent='Reconnecting…';
   }finally{main.inert=busy=false;}
  }
  async function start(){
@@ -376,10 +422,20 @@ const Multiplayer = (() => {
     room=result.id;sessionStorage.setItem(slot,room);sessionStorage.removeItem(legacy);
    }
    window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=true;}});
-   window.addEventListener('storage',e=>{if(e.key==='wix-visitor-7a91fed0-08bf-4a27-be69-041817c0d435'){try{if(JSON.parse(e.newValue||'null')?.role!=='member')exit('Signed out.');}catch{exit('Signed out.');}}});
+   window.addEventListener('storage',e=>{
+    if(e.key===null||e.key==='wix-visitor-7a91fed0-08bf-4a27-be69-041817c0d435'){
+     clearTeamAccess();
+     try{if(JSON.parse(e.newValue||'null')?.role!=='member')return exit('Signed out.');}
+     catch{return exit('Signed out.');}
+     void poll();
+    }
+   });
+   window.addEventListener('pagehide',clearTeamAccess);
+   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll();});
    await poll();if(!chatClosed){void chatSync();void chatConnect();}setInterval(poll,4000);
   }catch(e){exit(e.message||'Unable to connect.');}
  }
- return {active,start,page,action,submit:form=>enter(form==='matchHost'),leave(){},guide(){},save(clear){if(clear||busy||!rev)return false;write();return true;}};
+ return {active,start,page,action,teamAccess,clearTeamAccess,submit:form=>enter(form==='matchHost'),leave(){},guide(){},save(clear){if(clear||busy||!rev)return false;write();return true;}};
 })();
 
