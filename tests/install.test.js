@@ -85,15 +85,16 @@ if (process.env.GITHUB_ACTIONS || process.env.CHROME_BIN) test('Chrome restarts 
                 await wait(75);
                 if(await read('location.href==='+JSON.stringify(base+path)+' && ('+condition+')'))return;
             }
-            assert.fail(await read('document.body.innerText.slice(-500)'));
+            assert.fail(await read('location.href+document.body.innerText.slice(0,650)'));
         }
         if(pass===0){
             await visit('landing.html',"document.querySelector('#appStatus')?.textContent.includes('Ready') && !!document.querySelector('#installApp')");
             server.close();server.closeAllConnections();
         }else{
             for(const [mode,name,key] of [['','Alpha','venturelyBusiness'],['?practice=1','Beta','venturelyPractice']]){
-                await visit(mode+'#dashboard',pass===1?"!!document.querySelector('#companyName')":"game?.name==='"+name+"'");
+                await visit(mode+'#dashboard',pass===1?"!!document.querySelector('[data-action=create]')":"game?.name==='"+name+"'");
                 if(pass===1)await read(`(()=>{
+                    document.querySelector('[data-action=create]').click();
                     document.querySelector('#companyName').value='${name}';
                     document.querySelector('#industry').selectedIndex=1;
                     document.querySelector('#city').selectedIndex=1;
