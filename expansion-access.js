@@ -78,14 +78,23 @@ function createExpansionAccess({ loadClient, fetcher, getLocation, loadDeveloper
     function developerPacks() {
         return masterVerified && !multiplayer() ? [...masterPacks] : [];
     }
+    // In an active room, only the in-memory roster response can authorise
+    // gameplay. Personal entitlements and test flags are a separate path.
+    const inTeam = () => typeof Multiplayer !== 'undefined' && Multiplayer.active;
     function snapshot() {
+        if (inTeam()) {
+            const team = Multiplayer.teamAccess();
+            return { verified: team.length > 0, team, owned: [], test: [], developer: [],
+                checked: true, loading: false, error: null };
+        }
         const developer = developerPacks();
-        return { ...status, verified: status.verified || developer.length > 0, owned: [...status.owned],
+        return { ...status, team: [], verified: status.verified || developer.length > 0, owned: [...status.owned],
             test: multiplayer() ? [] : [...new Set([...status.test, ...developer])], developer,
             checked: checkedAt > 0, loading: Boolean(pending) };
     }
 
     async function check(force = false) {
+        if (inTeam()) return snapshot();
         const devPack = localTestPack();
         if (devPack) {
             status = { verified: true, owned: [], test: [devPack], error: null };
@@ -147,10 +156,12 @@ function createExpansionAccess({ loadClient, fetcher, getLocation, loadDeveloper
     }
 
     function has(packId) {
+        if (inTeam()) return Multiplayer.teamAccess().includes(packId);
         return developerPacks().includes(packId) || status.verified && (status.owned.includes(packId) || (!multiplayer() && status.test.includes(packId)));
     }
 
     function clear() {
+        if (inTeam()) Multiplayer.clearTeamAccess();
         revokeDeveloper();
         generation++;
         status = { verified: false, owned: [], test: [], error: null };
@@ -163,6 +174,13 @@ function createExpansionAccess({ loadClient, fetcher, getLocation, loadDeveloper
 
 const ExpansionAccess = createExpansionAccess();
 ExpansionAccess.create = createExpansionAccess;
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', event => {
+        if (event.key === null || event.key === 'wix-visitor-7a91fed0-08bf-4a27-be69-041817c0d435')
+            ExpansionAccess.clear();
+    });
+    window.addEventListener('pagehide', () => ExpansionAccess.clear());
+}
 
 if (typeof module !== 'undefined' && module.exports) module.exports = ExpansionAccess;
 

@@ -116,3 +116,27 @@ test('Career screen checks access before saving, reloads, and hides progress on 
     listener();
     assert.match(panel.innerHTML,/Session changed/);
 });
+
+test('Team Careers uses only the team save, with no personal grant or browser storage',async()=>{
+    const vm=require('node:vm');
+    const source=require('node:fs').readFileSync(require.resolve('../career'),'utf8')
+        .replace("await import('./js/wix/member-store.js')",'mockStore');
+    const panel={isConnected:true,scrollIntoView(){},querySelector(selector){
+        return selector==='#career-jobs' && !this.innerHTML.includes('career-jobs')?null:{scrollIntoView(){}};
+    }};
+    let allowed=true, writes=0;
+    const ctx={module:{},structuredClone,sim,document:{},esc:String,cash:String,PRACTICE:false,game:{strategy:{}},
+        mockStore:{getMemberState:()=>({loggedIn:true,member:{id:'guest'}}),subscribeMember:()=>()=>{}},
+        Multiplayer:{active:true,save(){writes++;return true;}},
+        ExpansionAccess:{check:async()=>({developer:[],owned:[],team:allowed?['careers']:[]}),has:()=>allowed}};
+    vm.runInNewContext(source,ctx);
+    await ctx.module.exports.open({firstElementChild:panel});
+    assert.match(panel.innerHTML,/Vacancies/);
+    await panel.onclick({target:{closest:()=>({dataset:{career:'apply',arg:'0'}})}});
+    assert.equal(writes,1);
+    assert.equal(ctx.game.strategy.careerMode.application.stage,'interview');
+    allowed=false;
+    await panel.onclick({target:{closest:()=>({dataset:{career:'answer',arg:'1'}})}});
+    assert.equal(writes,1);
+    assert.match(panel.innerHTML,/Access expired/);
+});

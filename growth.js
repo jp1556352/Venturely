@@ -250,7 +250,7 @@ function researchPanel(p) {
 
 function planWeek() {
     const week = game.week;
-    const locationCount = sim.locationNames(game).length;
+    const locationCount = sim.tradingLocations(game).length;
     const event = sim.events[game.event];
     const seasonal = sim.seasonalEvent(game);
     const committed = sim.round(sim.payroll(game) + sim.payment(game.loan).total);
@@ -266,7 +266,7 @@ function planWeek() {
         ${active ? '' : '<p class="negative preview">No products are active here. Local wages, loans and campaigns will still run.</p>'}
         ${game.deficitWeeks === 2 ? '<p class="negative preview">Another week below £0 across all pots will end this business.</p>' : ''}
         <p class="muted preview">${locationCount > 1 ?
-            `This plan applies to all ${locationCount} locations for one week. Each has its own event. Any plan fee comes out of the ${esc(game.activeLocation)} pot once.` :
+            `This plan applies to all ${locationCount} locations currently trading for one week. Each has its own event. Any plan fee comes out of the ${esc(game.activeLocation)} pot once.` :
             'Each choice lasts one week.'}</p>
         ${sim.decisions(game).map(plan => `
             <button class="option" type="submit" value="${plan.id}" ${plan.cost && plan.cost > game.money ? 'disabled' : ''}>

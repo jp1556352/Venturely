@@ -44,10 +44,13 @@ function workspace({ localStorage = storage(), sessionStorage = storage(), pract
     const location = { hash: '', search: practice ? '?practice=1' : search, pathname: '/Venturely/', protocol: 'https:', href: 'https://jp1556352.github.io/Venturely/' };
     location.assign = url => { location.assigned = url; };
     location.replace = url => { location.assigned = url; };
-    const window = { localStorage, sessionStorage, supabase, addEventListener() {}, scrollTo() {} };
+    const handlers = {};
+    const window = { localStorage, sessionStorage, supabase, addEventListener(event,fn) {
+        (handlers[event] ??= []).push(fn);
+    }, emit(event,data) {for (const f of handlers[event] || []) f(data);}, scrollTo() {} };
     const routeTo = (_, __, url) => { location.hash = new URL(url, 'https://example.test').hash; };
     const context = vm.createContext({
-        URL, Blob, URLSearchParams, location, window, sessionStorage, crypto: require('node:crypto').webcrypto, AbortSignal, AbortController, fetch: teamFetch, __testWixClient: teamApi, setTimeout, clearTimeout, setInterval() { return 1; }, clearInterval() {}, queueMicrotask: teamApi ? queueMicrotask : () => {}, history: { pushState: routeTo, replaceState: routeTo },
+        URL, Blob, URLSearchParams, location, window, sessionStorage, crypto: require('node:crypto').webcrypto, AbortSignal, AbortController, fetch: teamFetch, __testWixClient: teamApi, setTimeout, clearTimeout, setInterval(fn,ms) { if(ms===4000) window.pollCompany=fn; return 1; }, clearInterval() {}, queueMicrotask: teamApi ? queueMicrotask : () => {}, history: { pushState: routeTo, replaceState: routeTo },
         document: { addEventListener() {}, getElementById: get, querySelector: get, querySelectorAll: () => [], createElement: name => create(name) }
     });
     for (const [, file] of html.matchAll(/<script src="([^"?]+)(?:\?[^"]+)?"/g)) {
@@ -709,3 +712,57 @@ test('branch opening funds, direct transfers, stock exchange and PLC controls wo
     assert.equal(workspace({localStorage}).game().strategy.portfolio[0].quantity,1);
 });
 
+
+test('A borrowed pack works only inside its authenticated team and never becomes personal ownership', async()=>{
+    const backend=teamService(), session=storage(), local=storage();
+    await createTeam(backend,storage(),storage());
+    const guest=backend.account('guest');
+    const lobby=workspace({localStorage:local,sessionStorage:session,...guest});
+    lobby.go('multiplayer');await settled();
+    lobby.form('matchJoin',{joinCode:backend.room().code});await settled();
+    const member='22222222-2222-4222-8222-222222222222';
+    let packs=['corporate-empire','careers','asia','asia','unknown'];
+    let room=backend.room().id;
+    const teamFetch=async(url,opts)=>{
+        const reply=await guest.teamFetch(url,opts);
+        if(!reply.ok || !['save','fetch'].includes(JSON.parse(opts.body).action))return reply;
+        return new Response(JSON.stringify({...await reply.json(),me:member,members:[{id:member,name:'Guest'}],
+            teamRoom:room,teamPacks:packs}));
+    };
+    const options={localStorage:local,sessionStorage:session,teamApi:guest.teamApi,teamFetch};
+    const team=workspace({...options,search:'?coop=1'});await settled();
+    const has=ui=>ui.run("ExpansionAccess.has('careers')");
+    assert.equal(has(team),true);
+    const snap=await team.run('ExpansionAccess.check(true)');
+    assert.equal(snap.team.length,3);
+    assert.equal(snap.owned.length+snap.test.length+snap.developer.length,0);
+    snap.team.push('europe');
+    assert.equal(team.run("ExpansionAccess.has('europe')"),false);
+    team.go('locations');
+    assert.match(team.screen.innerHTML,/Shared in this team only/);
+    team.click('claim-corporate-grant');await settled();
+    assert.equal(backend.room().company.money,160000);
+    team.click('claim-corporate-grant');await settled();
+    assert.equal(backend.room().company.money,160000);
+    assert.equal(local.getItem(realKey),null);
+    assert.doesNotMatch(JSON.stringify(backend.room().company),/"teamPacks"|"teamRoom"/);
+    for(const settings of [{},{practice:true},{search:'?coop=1&practice=1'}]){
+        const separate=workspace({...options,...settings});await settled();
+        assert.equal(has(separate),false);
+        assert.equal(separate.run('ExpansionAccess.snapshot().team.length'),0);
+    }
+    packs=[];
+    await team.run('window.pollCompany()');
+    assert.equal(has(team),false);
+    assert.doesNotMatch(team.screen.innerHTML,/Shared in this team only/);
+    packs=['careers'];
+    await team.run('window.pollCompany()');
+    assert.equal(has(team),true);
+    session.setItem('veTeamRoom','33333333-3333-4333-8333-333333333333');
+    assert.equal(has(team),false);
+    session.setItem('veTeamRoom',room);
+    room='44444444-4444-4444-8444-444444444444';
+    await team.run('window.pollCompany()');
+    assert.equal(has(team),false);
+    assert.equal(team.game(),null);
+});

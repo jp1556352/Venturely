@@ -101,7 +101,7 @@ const Simulation = (() => {
         /\bchocolates?\b/i.test([product.name, product.design?.specs?.[0]].join(' ')));
 
     function easterOrders(game) {
-        const products = locationNames(game).flatMap(name => {
+        const products = tradingLocations(game).flatMap(name => {
             const site = name === game.activeLocation ? game : locationStateFor(game, name);
             return site.products.filter(product => product.active && sellsChocolate(game, product));
         });
@@ -327,13 +327,19 @@ const Simulation = (() => {
     const regionalLocationNames = game => expansionRegions.flatMap(region => (game.strategy[region.saveKey] || []).map(id => region.cities.find(city => city.id === id)?.name).filter(Boolean));
     const locationNames = game => [headquarters(game), ...game.cities.slice(1), ...game.strategy.countries, ...regionalLocationNames(game)];
     const locationStateFor = (game, name) => game.otherLocations[stableLocationKey(name)] || game.otherLocations[name];
+    // A live team supplies its own authorisation callback. This WeakMap
+    // never travels with a save, snapshot, device backup or a cloned game.
+    const accessByCompany = new WeakMap();
+    const packAllowed = (game, pack) => !pack || !accessByCompany.has(game) || accessByCompany.get(game)(pack);
+    const siteAllowed = (game, name) => packAllowed(game, expansionPackForLocation(name));
+    const tradingLocations = game => locationNames(game).filter(name => siteAllowed(game, name));
     const sites = game => [game, ...Object.values(game.otherLocations)];
     const total = (game, read) => round(sites(game).reduce((n, site) => n + read(site), 0));
     const totalCash = game => round(game.sharedMoney + total(game, site => site.money));
 
     // Share product availability, but never copy local stock, sales or spending.
     function syncCatalogue(game) {
-        const locations = sites(game);
+        const locations = sites(game).filter(site => siteAllowed(game, site.locationName));
         const catalogue = new Map(locations.flatMap(site => site.products).map(p => [p.id, p]));
         for (const site of locations) {
             const existing = new Set(site.products.map(p => p.id));
@@ -355,9 +361,10 @@ const Simulation = (() => {
         }));
     }
 
-    function migrate(data) {
+    function migrate(data, checkPack) {
         const game = restoreState(data);
         if (!game) return null;
+        if (typeof checkPack === 'function') accessByCompany.set(game, checkPack);
         const names = locationNames(game);
         game.activeLocation = names.includes(data.activeLocation) ? data.activeLocation : names[0];
         game.locationName = game.activeLocation;
@@ -390,6 +397,7 @@ const Simulation = (() => {
     }
 
     function swapLocation(game, name) {
+        if (!siteAllowed(game, name)) return false;
         const key = stableLocationKey(name);
         const activeKey = stableLocationKey(game.activeLocation);
         const next = locationStateFor(game, name);
@@ -407,6 +415,7 @@ const Simulation = (() => {
     const transferableCash = site => round(Math.max(0, site.money - (site.restrictedCash || 0)));
 
     function transfer(game, direction, amount, target = null) {
+        if (!siteAllowed(game, game.activeLocation) || !siteAllowed(game, target)) return false;
         if (game.bankrupt || !locationsUnlocked(game) || !['deposit', 'withdraw', 'branch'].includes(direction)) return false;
         const destination = direction === 'branch' && target !== game.activeLocation ? locationStateFor(game, target) : null;
         if (direction === 'branch' && !destination) return false;
@@ -1087,18 +1096,21 @@ const Simulation = (() => {
     }
 
     function advance(game, random = Math.random, choice = 'standard') {
+        if (!siteAllowed(game, game.activeLocation)) return null;
         if (game.bankrupt) return null;
         const plan = decisions(game).find(o => o.id === choice);
         if (!plan || (plan.cost && game.money < plan.cost)) return null;
         // A single company decision, paid once from the location where it was made.
         if (plan.cost) transaction(game, plan.label, -plan.cost);
-        careerReview(game);
-        settleInvestments(game);
-        for (const contract of game.strategy.antarctica.contracts) {
-            if (contract.status==='Active' && contract.due<=game.week) contract.status='Missed';
+        if (packAllowed(game,'careers')) careerReview(game);
+        if (packAllowed(game,'financial-district')) settleInvestments(game);
+        if (packAllowed(game,'antarctica')) {
+            for (const contract of game.strategy.antarctica.contracts) {
+                if (contract.status==='Active' && contract.due<=game.week) contract.status='Missed';
+            }
+            if (game.strategy.antarcticaCities.length) game.strategy.antarctica.season = calendarWeek(game.week+1).week <= 13 || calendarWeek(game.week+1).week >= 40 ? 'Summer' : 'Winter';
         }
-        if (game.strategy.antarcticaCities.length) game.strategy.antarctica.season = calendarWeek(game.week+1).week <= 13 || calendarWeek(game.week+1).week >= 40 ? 'Summer' : 'Winter';
-        const names = locationNames(game);
+        const names = tradingLocations(game);
         const pool = [];
         const season = seasonalEvent(game);
         const chocolateOrders = calendarWeek(game.week).week === 15 ? easterOrders(game) : null;
@@ -1414,7 +1426,7 @@ const Simulation = (() => {
     function enterExpansionCity(game, pack, id, verifiedAccess = false) {
         const region = Object.hasOwn(expansionRegionConfig, pack) && expansionRegionConfig[pack];
         const city = region && region.cities.find(item => item.id === id);
-        if (!verifiedAccess || !game || !canPurchase(game) || !overseasUnlocked(game) ||
+        if (!verifiedAccess || !game || !packAllowed(game, pack) || !canPurchase(game) || !overseasUnlocked(game) ||
             !city || game.strategy[region.key].includes(id) || locationNames(game).includes(city.name)) return false;
         const { cost } = marketQuote(game, { currency: city.currency, localCost: city.entryFee });
         if (!validAmount(cost, 0.01, transferableCash(game))) return false;
@@ -1832,7 +1844,7 @@ const Simulation = (() => {
     }
     function claimCorporateGrant(game, verifiedAccess=false) {
         const corporate=game?.strategy?.corporate;
-        if(!verifiedAccess||!corporate||corporate.grantClaimed) return false;
+        if(!verifiedAccess||!corporate||!packAllowed(game,'corporate-empire')||corporate.grantClaimed) return false;
         corporate.grantClaimed=true;
         transaction(game,'Corporate Empire £100,000 grant',100000,true,false);
         return true;
@@ -1869,7 +1881,7 @@ const Simulation = (() => {
         batchDiscount, capacity, stocked, inventory, warehousePrice, growWarehouse, batchCost, manufacture, configureRestock, productionFactor,
         STARTING_CAPITAL, BRANCH_GRANT, LEDGER_LIMIT, salaries, channels, round, validAmount, migrate, valueOfCompany,
         ukCities, ukTarget, overseasTarget, formatTarget, ukUnlocked, overseasUnlocked, nameLocation,
-        headquarters, locationNames, locationsUnlocked, swapLocation, transfer, transferableCash, totalCash,
+        headquarters, locationNames, tradingLocations, syncCatalogue, locationsUnlocked, swapLocation, transfer, transferableCash, totalCash,
         expansionRegions, regionalCities, expansionRegion, expansionRegionConfig, expansionPackForLocation, europeCities: expansionCatalog.europe, asiaCities: expansionCatalog.asia, northAmericaCities: expansionCatalog.northAmerica, southAmericaCities: expansionCatalog.southAmerica, africaCities: expansionCatalog.africa, oceaniaCities: expansionCatalog.oceania, antarcticaCities: expansionCatalog.antarctica, careers: expansionCatalog.careers || [], locationStateFor,
         launch, campaign, campaignBoost, hire, payroll, expand, expansionCost, referencePrice, advance,
         rankings, marketRows, marketCSV, exportCSV

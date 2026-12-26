@@ -39,3 +39,10 @@
 
 ## Mobile web app
 Based on 4f657a3. Local Node 24 passed 158 tests. Practice now persists separately on the device. The hosted Chrome test runs in Actions. Pending browser verification and deployment. Linked cloud saves retain the Wix timestamp check. Offline account startup may require reopening online. Paid packs still require online verification. Physical Android and iOS installation remains unverified.
+
+## Multiplayer expansion sharing · 26 December 2026
+
+- Staged at 53933c400f5a802864097e95822763aaafd65f58 against 4f657a3, then reapplied to the mobile/offline release fac1f516. Service worker shell v2 includes the updated game scripts. Team access remains online only.
+- The private database resolves distinct verified purchases for approved members of one room on every fetch and save. No purchase or test grant is issued. Borrowed packs stay out of the personal endpoint, Regular, Practice, offline cache and other teams. The last owner's departure pauses affected activity while retaining assets. Corporate Empire retains one claim per company.
+- Supabase applied the prerequisite ownership schema (20261226151719), private guards (20261226161945) and team RPC (20261226172152). Verified the deployed RPC against the tested source, service-only grants, personal endpoint deployment and read-only allow/deny checks. All 11 packs are planned. No checkout changes.
+- Staging ran 162/162 tests including real disposable PostgreSQL with synthetic rooms and the game UI harness. In production, the full fixture rerun lost its tool connection. Separate checks found zero ownership or test rows. No live two-player browser run. The service verifies access and protected state changes, not every economic calculation in the simulator.
