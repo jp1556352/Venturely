@@ -66,3 +66,32 @@ if (process.env.GITHUB_ACTIONS==='true' || process.env.VE_POSTGRES_TEST==='1') {
         }
     });
 }
+
+test('Suspension stops weekly trading, salary, interest, new branches and transfers without losing assets',()=>{
+    const game=sim.migrate({name:'Team-MP',industry:'Technology',cities:['Amesbury'],money:2e6,products:[]});
+    const api=sim.strategyAPI;
+    assert.ok(api.enterAsiaCity(game,'tokyo',true));
+    assert.ok(api.startCareer(game));
+    assert.ok(api.applyCareerJob(game,'Operations',26000,'Workshop'));
+    assert.ok(api.depositFinancialCash(game,500,1));
+    const packs=new Set();
+    const paused=sim.migrate(JSON.parse(JSON.stringify(game)),id=>packs.has(id));
+    const before=JSON.stringify(paused.otherLocations['asia:tokyo']);
+    const salary=paused.strategy.career.savings;
+    assert.equal(sim.transfer(paused,'branch',100,'Tokyo'),false);
+    assert.equal(sim.swapLocation(paused,'Tokyo'),false);
+    assert.equal(api.enterEuropeCity(paused,'paris',true),false);
+    assert.equal(api.claimCorporateGrant(paused,true),false);
+    assert.ok(sim.advance(paused,()=>0.5));
+    assert.equal(JSON.stringify(paused.otherLocations['asia:tokyo']),before);
+    assert.equal(paused.strategy.career.savings,salary);
+    assert.equal(paused.strategy.financial.deposits[0].weeks,1);
+    for(const p of ['asia','financial-district','careers'])packs.add(p);
+    assert.ok(sim.advance(paused,()=>0.5));
+    assert.ok(paused.strategy.career.savings>salary);
+    assert.equal(paused.strategy.financial.deposits.length,0);
+    assert.ok(sim.swapLocation(paused,'Tokyo'));
+    packs.clear();
+    assert.equal(sim.advance(paused),null);
+    assert.ok(sim.swapLocation(paused,'Amesbury'));
+});

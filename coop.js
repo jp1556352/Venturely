@@ -33,7 +33,8 @@ const Multiplayer = (() => {
  }
  function clearTeamAccess(){access=null;}
  function recordAccess(result){
-  const old=teamAccess();
+  const old=access?.packs||[];
+  const expired=old.length && !teamAccess().length;
   const validRoom=active && uuid(room) && room===result.teamRoom && uuid(result.me) &&
     Array.isArray(result.members) && result.members.some(m=>m.id===result.me);
   if(result.teamRoom && (!validRoom || (me && me!==result.me))){
@@ -43,7 +44,7 @@ const Multiplayer = (() => {
   const ids=validRoom && Array.isArray(result.teamPacks) ? result.teamPacks : [];
   const packs=ExpansionCatalog.packs.filter(pack=>ids.includes(pack.id)).map(pack=>pack.id);
   access=validRoom?{room,member:result.me,packs,at:Date.now()}:null;
-  return old.join()!==packs.join();
+  return expired || old.join()!==packs.join();
  }
  function refreshPackView(){
   if(!game || !rev)return;
