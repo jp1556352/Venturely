@@ -66,6 +66,7 @@ const CloudSaves = (() => {
             try {
                 const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
                 active = saved?.member === member?.id && readLocal() ? saved : null;
+                if (active?.pending) { dirty=true; schedule(); }
             } catch { active = null; }
         }
         function render() {
@@ -195,7 +196,7 @@ const CloudSaves = (() => {
         }
         function schedule() {
             clearTimeout(timer);
-            if (!member || blocked || !dirty || busy || (!active && !pendingNew)) return;
+            if (globalThis.navigator?.onLine === false || !member || blocked || !dirty || busy || (!active && !pendingNew)) return;
             timer=setTimeout(()=>void run(flush),700);
         }
         async function flush() {
@@ -203,17 +204,24 @@ const CloudSaves = (() => {
             if (!member || (!active && !pendingNew)) return;
             const company=readLocal();
             if (!company) throw new Error('There is no readable local company to save.');
+            if (globalThis.navigator?.onLine === false) throw new Error('Reconnect to save online.');
             const id=member.id;
+            const target=active;
             dirty=false;
             try {
                 const item=active ? await data.update(active,company) : await data.create(company);
-                if (member?.id!==id) return;
-                setActive(item); pendingNew=false; setStatus('Saved online.');
+                if (member?.id!==id || active!==target) return;
+                setActive(item);
+                if (dirty) storeMeta({...active,pending:true});
+                pendingNew=false; setStatus('Saved online.');
                 const index=cloudRows.findIndex(row=>row._id===item._id);
                 if(index>=0) cloudRows[index]=item; else cloudRows.unshift(item);
                 showRows();
             } catch(error) {
-                blocked=true;
+                if (active===target && member?.id===id) {
+                    dirty=true;
+                    blocked=globalThis.navigator?.onLine !== false;
+                }
                 throw error;
             }
         }
@@ -247,11 +255,24 @@ const CloudSaves = (() => {
         });
         find('sign-out').onclick=()=>void run(async()=>{
             if(dirty && !blocked) await flush();
+            setActive(null);
             await api.logout(location.pathname+'#sign-in');
+        });
+        globalThis.addEventListener?.('online', () => {
+            if (member && dirty && !blocked) schedule();
+            if (!api && ready) setStatus('Reopen the app online to reconnect your account and sync linked saves.');
         });
         controller={
             changed(raw) {
                 if(!raw){clearTimeout(timer);dirty=false;pendingNew=false;setActive(null);return;}
+                if (active && member && active.member===member.id) storeMeta({...active,pending:true});
+                else if (!member) {
+                    try {
+                        const saved=JSON.parse(localStorage.getItem(ACTIVE_KEY));
+                        if (saved?.id && saved.member && !navigator.onLine && !api) storeMeta({...saved,pending:true});
+                        else if (saved) storeMeta(null);
+                    } catch {}
+                }
                 if(member && (active || pendingNew)){dirty=true;schedule();}
             },
             open(){if(ready){showBackups();if(member&&!busy)void run(refresh);}}

@@ -36,3 +36,6 @@
 - Based on 13cf1566fd886b024d9d1fbed1c3de9b87fb5e75. See CAREERS.md for the comparison, retained catalogue and limitations. Store purchases remain disabled.
 - Node 24 passed 157/157 tests, including six new tests. The screen harness uses mocked membership and permissions for access expiry, reload and sign-out.
 - Outstanding checks include real browser layouts, live account and co-op sessions. Local Chromium lacked its executable. No backend migrations.
+
+## Mobile web app
+Based on 4f657a3. Local Node 24 passed 158 tests. Practice now persists separately on the device. The hosted Chrome test runs in Actions. Pending browser verification and deployment. Linked cloud saves retain the Wix timestamp check. Offline account startup may require reopening online. Paid packs still require online verification. Physical Android and iOS installation remains unverified.

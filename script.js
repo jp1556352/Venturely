@@ -54,9 +54,18 @@ function formError(text) {
     byId('errorMessage').textContent = text;
 }
 
-// Practice has its own per-tab storage. It never opens the player's normal save.
+// Migrate a previous Practice tab once, preserving any newer device save.
 function storage() {
-    return PRACTICE ? window.sessionStorage : window.localStorage;
+    const device = window.localStorage;
+    if (PRACTICE) {
+        const tab = window.sessionStorage;
+        const old = tab.getItem(STORAGE_KEY);
+        if (old !== null && device.getItem(STORAGE_KEY) === null) {
+            device.setItem(STORAGE_KEY, old);
+            tab.removeItem(STORAGE_KEY);
+        }
+    }
+    return device;
 }
 let csvURL = null;
 let lastRaw = null;
@@ -952,7 +961,7 @@ window.addEventListener('hashchange', () => show(location.hash.slice(1)));
 if (Multiplayer.active) Multiplayer.start();
 else {
 byId('mode').innerHTML = PRACTICE
-    ? '<div class="mode-bar practice"><span>Practice · Saved in this tab only</span><a href="?practice=0">Back to game</a></div>'
+    ? '<div class="mode-bar practice"><span>Practice · Saved separately on this device</span><a href="?practice=0">Back to game</a></div>'
     : '<div class="mode-bar"><span>Autosave on this device</span><a id="accountLink" href="#sign-in">My Businesses</a><a href="?practice=1">Try practice mode</a></div>';
 const searchParams = new URLSearchParams(location.search);
 const hashParams = new URLSearchParams(location.hash.slice(1));

@@ -261,7 +261,7 @@ test('choose a new city, cancel or confirm it, then reload', () => {
     assert.doesNotMatch(ui.screen.innerHTML, /<option>Manchester<\/option>/);
 });
 
-test('practice survives a reload but cannot read, replace or reset the normal company', () => {
+test('practice survives a fresh tab but cannot read, replace or reset the normal company', () => {
     const localStorage = storage(), sessionStorage = storage();
     const original = JSON.stringify({ products: [], name: 'Real company' });
     localStorage.setItem(realKey, original);
@@ -270,7 +270,7 @@ test('practice survives a reload but cannot read, replace or reset the normal co
     assert.equal(ui.game(), null);
     createCompany(ui);
     launch(ui);
-    const next = workspace(args);
+    const next = workspace({...args, sessionStorage:storage()});
     assert.deepEqual(next.game(), ui.game());
     next.go('business');
     next.click('reset');
